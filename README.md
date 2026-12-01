@@ -64,6 +64,33 @@ SET VARIABLE ids = (
 call firestore_update_batch('users', getvariable('ids'), 'status', 'reviewed');
 ```
 
+
+### Joining live Firestore data
+
+You can join the results of `firestore_scan()` with another Firestore scan
+or a local DuckDB table without first migrating the data. Keep these
+tradeoffs in mind:
+
+- **Schema:** DuckDB infers columns from a sample of Firestore documents.
+  Sparse fields can be missed, and join key types may differ across
+  collections. Use `columns := {...}` to declare stable key types and
+  skip sampling. Missing fields read as SQL `NULL` and do not match in
+  a regular equality join. See [Schema Inference](#schema-inference-and-unmapped-fields).
+- **Access:** Firestore authorizes each scan before DuckDB joins the
+  results. With Firebase Auth, Security Rules must allow the query; rules
+  are not row filters, and a local join cannot make a denied scan succeed.
+  Native service-account requests use IAM rather than Security Rules.
+  See [Authentication](#authentication).
+- **Execution and cost:** DuckDB runs the join locally. The extension can
+  push supported filters and column projections into each Firestore scan,
+  but the join condition itself is not sent to Firestore. A selective
+  join can still scan many documents on either side. Project only the
+  columns you need and apply selective, supported filters directly to
+  each scan. Projection reduces bytes transferred, not the number of
+  documents read. For large or repeated joins, check Firestore read
+  usage, query latency, and DuckDB resource use on representative data.
+  See [Filter Pushdown](#filter-pushdown) and [Large Collections](#large-collections).
+
 ## Authentication
 
 ### Service Account (Recommended for production)
