@@ -134,9 +134,12 @@ static bool CanOrderByOnServer(const std::vector<OrderByField> &order_by_fields,
 // but leaves all expressions in the vector so DuckDB re-applies them as post-scan filters.
 // This ensures correctness - Firestore filtering is used for performance (reduce network transfer)
 // while DuckDB re-verifies every row (handles semantic differences like nulls, empty strings, etc.)
-static void FirestoreComplexFilterPushdown(ClientContext &context, LogicalGet &get, FunctionData *bind_data_p,
-                                           vector<unique_ptr<Expression>> &filters) {
-	auto &bind_data = bind_data_p->Cast<FirestoreScanBindData>();
+//
+// The bind data is reached through get.bind_data rather than the callback's
+// bind_data argument: DuckDB main passes that argument as a read-only
+// optional_ptr<const FunctionData>, and this callback must write to it.
+static void FirestoreComplexFilterPushdownImpl(LogicalGet &get, vector<unique_ptr<Expression>> &filters) {
+	auto &bind_data = FirestoreWritableBindData(get.bind_data).Cast<FirestoreScanBindData>();
 
 	if (!bind_data.index_cache || !bind_data.index_cache->fetch_succeeded) {
 		return;
@@ -192,6 +195,20 @@ static void FirestoreComplexFilterPushdown(ClientContext &context, LogicalGet &g
 	// By leaving them all in place, DuckDB will apply them as post-scan filters,
 	// ensuring correctness regardless of Firestore's filtering semantics.
 }
+
+// The pushdown_complex_filter callback takes FunctionData * on DuckDB 1.5 and
+// 2.0, and optional_ptr<const FunctionData> on DuckDB main. Both overloads are
+// declared; assigning to pushdown_complex_filter picks the one matching the
+// version being built against.
+struct FirestoreComplexFilterPushdown {
+	static void Callback(ClientContext &, LogicalGet &get, FunctionData *, vector<unique_ptr<Expression>> &filters) {
+		FirestoreComplexFilterPushdownImpl(get, filters);
+	}
+	static void Callback(ClientContext &, LogicalGet &get, optional_ptr<const FunctionData>,
+	                     vector<unique_ptr<Expression>> &filters) {
+		FirestoreComplexFilterPushdownImpl(get, filters);
+	}
+};
 
 static std::string TrimWhitespace(const std::string &s) {
 	size_t start = s.find_first_not_of(" \t\r\n");
@@ -371,7 +388,7 @@ void RegisterFirestoreScanFunction(ExtensionLoader &loader) {
 
 	// Use complex filter pushdown: this lets us extract filter info for Firestore queries
 	// while leaving all expressions for DuckDB to re-verify (ensuring correct results)
-	scan_func.pushdown_complex_filter = FirestoreComplexFilterPushdown;
+	scan_func.pushdown_complex_filter = FirestoreComplexFilterPushdown::Callback;
 
 	RegisterDocumentedTableFunction(
 	    loader, scan_func,

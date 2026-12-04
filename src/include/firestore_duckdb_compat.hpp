@@ -250,6 +250,17 @@ inline const vector<unique_ptr<Expression>> &FirestoreChildren(const BoundAggreg
 }
 #endif
 
+// Mutable access to a LogicalGet's bind data. DuckDB 1.5 and 2.0 hold it in a
+// unique_ptr; DuckDB main holds it in a copy-on-write cow_ptr, where writes go
+// through write() (which first detaches a shared copy).
+inline FunctionData &FirestoreWritableBindData(unique_ptr<FunctionData> &bind_data) {
+	return *bind_data;
+}
+template <class COW_PTR>
+inline auto FirestoreWritableBindData(COW_PTR &bind_data) -> decltype(bind_data.write()) {
+	return bind_data.write();
+}
+
 // The table a column reference reads from, and its position in that table's
 // projected columns.
 inline idx_t FirestoreBindingTable(const BoundColumnRefExpression &colref) {
