@@ -203,7 +203,9 @@ FirestoreClient::HttpAttempt FirestoreClient::SendRequest(const std::string &met
 	if (res->HasRequestError()) {
 		// fetch() does not say how far a failed request got.
 		attempt.failure = FirestoreTransportFailure::AMBIGUOUS;
-		attempt.error = res->GetRequestError();
+		// GetRequestError() is a string on 1.5/2.0 but HTTPRequestError on main.
+		// After HasRequestError(), GetError() returns that same string on 1.5/2.0.
+		attempt.error = res->GetError();
 		return attempt;
 	}
 	attempt.status = static_cast<int>(res->status);
