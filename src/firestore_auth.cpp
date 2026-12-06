@@ -441,7 +441,7 @@ AuthHttpResponse FirebaseAuthPost(DatabaseInstance &db, const std::string &url, 
 	auto res = http.Request(req);
 	if (res->HasRequestError()) {
 		throw FirestoreAuthError(FirestoreErrorCode::AUTH_TOKEN_EXCHANGE_FAILED,
-		                         "Firebase Auth HTTP request failed: " + res->GetRequestError());
+		                         "Firebase Auth HTTP request failed: " + res->GetError());
 	}
 	std::string out = req.buffer_out.empty() ? res->body : req.buffer_out;
 	return {static_cast<int>(res->status), out};
